@@ -1,0 +1,305 @@
+##### 1. Мережеві інтерфейси PC1 та клієнт PC2
+PC1# ip -br -4 addr
+lo               UNKNOWN        127.0.0.1/8 
+enp0s3           UP             10.0.2.15/24 
+br-lab           UP             10.0.0.1/24 
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0
+Internet Systems Consortium DHCP Client 4.4.1
+Copyright 2004-2018 Internet Systems Consortium.
+All rights reserved.
+For info, please visit https://www.isc.org/software/dhcp/
+
+Listening on LPF/eth0/8e:9b:fa:da:22:23
+Sending on   LPF/eth0/8e:9b:fa:da:22:23
+Sending on   Socket/fallback
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3 (xid=0x429e6931)
+DHCPOFFER of 10.0.0.10 from 10.0.0.1
+DHCPREQUEST for 10.0.0.10 on eth0 to 255.255.255.255 port 67 (xid=0x31699e42)
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x429e6931)
+bound to 10.0.0.10 -- renewal in 275 seconds.
+PC2# ip -br -4 addr show eth0; cat /etc/resolv.conf
+eth0@if4         UP             10.0.0.10/24 
+nameserver 192.168.1.1
+nameserver 8.8.8.8
+##### 2. Поточні правила iptables
+PC1# iptables -L
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain FORWARD (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+PC1# iptables -t nat -L
+Chain PREROUTING (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+##### 3. Очищення таблиць і маршрутизація в ядрі
+PC1# iptables -F
+PC1# iptables --table nat -F
+PC1# sysctl -w net.ipv4.ip_forward=0 >/dev/null; cat /proc/sys/net/ipv4/ip_forward
+0
+PC2# ping -c 2 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+
+--- 8.8.8.8 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 1058ms
+
+PC1# sysctl -w net.ipv4.ip_forward=1
+net.ipv4.ip_forward = 1
+PC1# grep -q '^net.ipv4.conf.all.forwarding=1' /etc/sysctl.conf || echo 'net.ipv4.conf.all.forwarding=1' >> /etc/sysctl.conf; grep forwarding=1 /etc/sysctl.conf
+#net.ipv6.conf.all.forwarding=1
+net.ipv4.conf.all.forwarding=1
+##### 4. Без NAT: пакети PC2 виходять із приватною адресою
+PC2# ping -c 3 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss, time 2034ms
+
+PC1# tshark -r /home/diana_siukalo/lab4_out/wan_nonat.pcap -T fields -e frame.number -e ip.src -e ip.dst -e _ws.col.Info 2>/dev/null
+1	10.0.0.10	8.8.8.8	Echo (ping) request  id=0x7441, seq=1/256, ttl=63
+2	10.0.0.10	8.8.8.8	Echo (ping) request  id=0x7441, seq=2/512, ttl=63
+3	10.0.0.10	8.8.8.8	Echo (ping) request  id=0x7441, seq=3/768, ttl=63
+##### 5. Правило NAT (MASQUERADE)
+PC1# iptables -t nat -A POSTROUTING -o enp0s3 -s 10.0.0.0/24 -j MASQUERADE
+PC1# iptables --table nat --list
+Chain PREROUTING (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+MASQUERADE  all  --  10.0.0.0/24          anywhere            
+PC1# iptables -t nat -L POSTROUTING -n -v --line-numbers
+Chain POSTROUTING (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 MASQUERADE  all  --  *      enp0s3  10.0.0.0/24          0.0.0.0/0           
+##### 6. Збереження правил iptables
+PC1# iptables-save > /etc/iptables.rules; cat /etc/iptables.rules | grep -vE '^#'
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A POSTROUTING -s 10.0.0.0/24 -o enp0s3 -j MASQUERADE
+COMMIT
+PC1# iptables -t nat -F; iptables -t nat -L POSTROUTING -n
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+PC1# iptables-restore < /etc/iptables.rules; iptables -t nat -L POSTROUTING -n
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+MASQUERADE  all  --  10.0.0.0/24          0.0.0.0/0           
+PC1# ls /etc/network/interfaces 2>&1; networkctl list 2>/dev/null | head -3; nmcli -t -f RUNNING general
+ls: cannot access '/etc/network/interfaces': No such file or directory
+IDX LINK   TYPE     OPERATIONAL SETUP
+  1 lo     loopback n/a         unmanaged
+  2 enp0s3 ether    n/a         unmanaged
+running
+##### 7. Перевірка NAT: ping google.com з PC2
+PC2# ping -c 4 google.com
+PING google.com (142.251.98.100) 56(84) bytes of data.
+64 bytes from nt-in-f100.1e100.net (142.251.98.100): icmp_seq=1 ttl=254 time=27.8 ms
+64 bytes from nt-in-f100.1e100.net (142.251.98.100): icmp_seq=2 ttl=254 time=33.0 ms
+64 bytes from nt-in-f100.1e100.net (142.251.98.100): icmp_seq=3 ttl=254 time=24.3 ms
+64 bytes from nt-in-f100.1e100.net (142.251.98.100): icmp_seq=4 ttl=254 time=25.7 ms
+
+--- google.com ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3014ms
+rtt min/avg/max/mdev = 24.337/27.715/33.019/3.302 ms
+PC1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 18 packets, 1197 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    6   432 MASQUERADE  all  --  *      enp0s3  10.0.0.0/24          0.0.0.0/0           
+##### 8. Трансляція адрес: LAN і WAN
+PC1# tshark -r /home/diana_siukalo/lab4_out/nat_lan.pcap -Y 'icmp.type==8' -T fields -e ip.src -e ip.dst -e icmp.seq 2>/dev/null | head -4
+10.0.0.10	142.251.98.100	1
+10.0.0.10	142.251.98.100	2
+10.0.0.10	142.251.98.100	3
+10.0.0.10	142.251.98.100	4
+PC1# tshark -r /home/diana_siukalo/lab4_out/nat_wan.pcap -Y 'icmp.type==8' -T fields -e ip.src -e ip.dst -e icmp.seq 2>/dev/null | head -4
+10.0.2.15	142.251.98.100	1
+10.0.2.15	142.251.98.100	2
+10.0.2.15	142.251.98.100	3
+10.0.2.15	142.251.98.100	4
+PC1# conntrack -L 2>/dev/null | grep -m3 10.0.0 || grep -m3 10.0.0 /proc/net/nf_conntrack 2>/dev/null || echo 'conntrack: немає утиліти'
+conntrack: немає утиліти
+##### TS1. Локальний зв'язок PC1 <-> PC2 та ARP
+PC1# ping -c 2 10.0.0.10
+PING 10.0.0.10 (10.0.0.10) 56(84) bytes of data.
+64 bytes from 10.0.0.10: icmp_seq=1 ttl=64 time=1.36 ms
+64 bytes from 10.0.0.10: icmp_seq=2 ttl=64 time=0.086 ms
+
+--- 10.0.0.10 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1012ms
+rtt min/avg/max/mdev = 0.086/0.722/1.359/0.636 ms
+PC2# ping -c 2 10.0.0.1
+PING 10.0.0.1 (10.0.0.1) 56(84) bytes of data.
+64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=0.170 ms
+64 bytes from 10.0.0.1: icmp_seq=2 ttl=64 time=0.170 ms
+
+--- 10.0.0.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1017ms
+rtt min/avg/max/mdev = 0.170/0.170/0.170/0.000 ms
+PC1# tshark -r /home/diana_siukalo/lab4_out/ts_arp.pcap -Y arp 2>/dev/null
+    1   0.000000 8e:c1:fb:7f:81:19 → Broadcast    ARP 42 Who has 10.0.0.10? Tell 10.0.0.1
+    2   0.000234 8e:9b:fa:da:22:23 → 8e:c1:fb:7f:81:19 ARP 42 10.0.0.10 is at 8e:9b:fa:da:22:23
+##### TS2-TS3. Доступ PC1 до Інтернету і таблиці маршрутизації
+PC1# ping -c 2 google.com
+PING google.com (142.251.98.113) 56(84) bytes of data.
+64 bytes from nt-in-f113.1e100.net (142.251.98.113): icmp_seq=1 ttl=255 time=25.6 ms
+64 bytes from nt-in-f113.1e100.net (142.251.98.113): icmp_seq=2 ttl=255 time=23.4 ms
+
+--- google.com ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1008ms
+rtt min/avg/max/mdev = 23.375/24.500/25.626/1.125 ms
+PC1# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.2.2        0.0.0.0         UG    100    0        0 enp0s3
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 br-lab
+10.0.2.0        0.0.0.0         255.255.255.0   U     100    0        0 enp0s3
+169.254.0.0     0.0.0.0         255.255.0.0     U     1000   0        0 enp0s3
+PC2# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.0.1        0.0.0.0         UG    0      0        0 eth0
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0
+##### TS4-TS6. dhcpd.conf, стан сервера, правила NAT
+PC1# grep -E 'routers|domain-name-servers|range' /etc/dhcp/dhcpd.conf
+option routers 10.0.0.1;
+option domain-name-servers 192.168.1.1, 8.8.8.8;
+  range 10.0.0.10 10.0.0.20;
+PC1# systemctl is-active isc-dhcp-server; systemctl status isc-dhcp-server --no-pager | sed -n '3p'
+active
+     Active: active (running) since Sat 2026-11-28 23:18:26 EET; 2min 4s ago
+PC1# iptables -t nat -S POSTROUTING
+-P POSTROUTING ACCEPT
+-A POSTROUTING -s 10.0.0.0/24 -o enp0s3 -j MASQUERADE
+##### TS7-TS8. Зв'язок PC2 з DNS, повторне отримання адреси
+PC2# ping -c 2 192.168.1.1
+PING 192.168.1.1 (192.168.1.1) 56(84) bytes of data.
+64 bytes from 192.168.1.1: icmp_seq=1 ttl=254 time=4.64 ms
+64 bytes from 192.168.1.1: icmp_seq=2 ttl=254 time=5.57 ms
+
+--- 192.168.1.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1021ms
+rtt min/avg/max/mdev = 4.640/5.104/5.568/0.464 ms
+PC2# nslookup google.com | tail -3
+Name:	google.com
+Address: 2a00:1450:4025:807::8b
+
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0
+Internet Systems Consortium DHCP Client 4.4.1
+Copyright 2004-2018 Internet Systems Consortium.
+All rights reserved.
+For info, please visit https://www.isc.org/software/dhcp/
+
+Listening on LPF/eth0/8e:9b:fa:da:22:23
+Sending on   LPF/eth0/8e:9b:fa:da:22:23
+Sending on   Socket/fallback
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3 (xid=0x40227f07)
+DHCPOFFER of 10.0.0.10 from 10.0.0.1
+DHCPREQUEST for 10.0.0.10 on eth0 to 255.255.255.255 port 67 (xid=0x77f2240)
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x40227f07)
+bound to 10.0.0.10 -- renewal in 195 seconds.
+PC2# ip -br -4 addr show eth0
+eth0@if4         UP             10.0.0.10/24 
+##### DR-01. Правило NAT з чужим інтерфейсом (wlp2s0)
+PC1# iptables -t nat -A POSTROUTING -o wlp2s0 -j MASQUERADE
+PC1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 65 packets, 4302 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 MASQUERADE  all  --  *      wlp2s0  0.0.0.0/0            0.0.0.0/0           
+PC2# ping -c 3 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss, time 2116ms
+
+PC1# tshark -r /home/diana_siukalo/lab4_out/dr1_wan.pcap -T fields -e ip.src -e ip.dst -e _ws.col.Info 2>/dev/null | head -4
+10.0.0.10	8.8.8.8	Echo (ping) request  id=0x862a, seq=1/256, ttl=63
+10.0.0.10	8.8.8.8	Echo (ping) request  id=0x862a, seq=2/512, ttl=63
+10.0.0.10	8.8.8.8	Echo (ping) request  id=0x862a, seq=3/768, ttl=63
+PC1# iptables -t nat -L POSTROUTING -n -v | tail -1
+    0     0 MASQUERADE  all  --  *      wlp2s0  0.0.0.0/0            0.0.0.0/0           
+PC1# ip -br link | awk '{print $1}' | tr '\n' ' '; echo
+lo enp0s3 br-lab p-pc2@if2 
+##### DR-01. Виправлення
+PC1# iptables -t nat -A POSTROUTING -o enp0s3 -s 10.0.0.0/24 -j MASQUERADE
+PC2# ping -c 3 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+64 bytes from 8.8.8.8: icmp_seq=1 ttl=254 time=22.8 ms
+64 bytes from 8.8.8.8: icmp_seq=2 ttl=254 time=25.7 ms
+64 bytes from 8.8.8.8: icmp_seq=3 ttl=254 time=25.8 ms
+
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2134ms
+rtt min/avg/max/mdev = 22.844/24.802/25.823/1.384 ms
+##### DR-02. Неправильний DNS-сервер у dhcpd.conf
+PC1# grep domain-name-servers /etc/dhcp/dhcpd.conf
+option domain-name-servers 192.168.1.1;
+PC1# systemctl restart isc-dhcp-server; systemctl is-active isc-dhcp-server
+active
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0 2>&1 | grep -E 'DHCPACK|bound'
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0xdcc47c25)
+bound to 10.0.0.10 -- renewal in 276 seconds.
+PC2# cat /etc/resolv.conf
+nameserver 192.168.1.1
+PC2# ping -c 2 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+64 bytes from 8.8.8.8: icmp_seq=1 ttl=254 time=22.8 ms
+64 bytes from 8.8.8.8: icmp_seq=2 ttl=254 time=26.1 ms
+
+--- 8.8.8.8 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1108ms
+rtt min/avg/max/mdev = 22.839/24.450/26.062/1.611 ms
+PC2# timeout 12 ping -c 2 google.com
+PING google.com (142.251.98.138) 56(84) bytes of data.
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=1 ttl=254 time=23.4 ms
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=2 ttl=254 time=26.7 ms
+
+--- google.com ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1007ms
+rtt min/avg/max/mdev = 23.368/25.017/26.666/1.649 ms
+PC2# ping -c 2 -W 1 192.168.1.1
+PING 192.168.1.1 (192.168.1.1) 56(84) bytes of data.
+64 bytes from 192.168.1.1: icmp_seq=1 ttl=254 time=3.87 ms
+64 bytes from 192.168.1.1: icmp_seq=2 ttl=254 time=6.24 ms
+
+--- 192.168.1.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1003ms
+rtt min/avg/max/mdev = 3.869/5.056/6.243/1.187 ms
+##### DR-02. Виправлення
+PC1# grep domain-name-servers /etc/dhcp/dhcpd.conf
+option domain-name-servers 192.168.1.1, 8.8.8.8;
+PC1# systemctl restart isc-dhcp-server
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0 2>&1 | grep -E 'DHCPACK|bound'
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0xf619f944)
+bound to 10.0.0.10 -- renewal in 241 seconds.
+PC2# cat /etc/resolv.conf
+nameserver 192.168.1.1
+nameserver 8.8.8.8
+PC2# ping -c 2 google.com
+PING google.com (142.251.98.138) 56(84) bytes of data.
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=1 ttl=254 time=23.1 ms
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=2 ttl=254 time=27.2 ms
+
+--- google.com ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1013ms
+rtt min/avg/max/mdev = 23.126/25.142/27.158/2.016 ms

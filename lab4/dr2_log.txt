@@ -1,0 +1,44 @@
+##### DR-02. Неправильний DNS-сервер у dhcpd.conf
+PC1# grep domain-name-servers /etc/dhcp/dhcpd.conf
+option domain-name-servers 10.0.0.53;
+PC1# systemctl restart isc-dhcp-server; systemctl is-active isc-dhcp-server
+active
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0 2>&1 | grep -E 'DHCPACK|bound'
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x44609453)
+bound to 10.0.0.10 -- renewal in 244 seconds.
+PC2# cat /etc/resolv.conf
+nameserver 10.0.0.53
+PC2# ping -c 2 -W 1 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+64 bytes from 8.8.8.8: icmp_seq=1 ttl=254 time=25.6 ms
+64 bytes from 8.8.8.8: icmp_seq=2 ttl=254 time=23.1 ms
+
+--- 8.8.8.8 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1000ms
+rtt min/avg/max/mdev = 23.146/24.389/25.632/1.243 ms
+PC2# ping -c 2 google.com
+ping: google.com: Temporary failure in name resolution
+PC2# ping -c 2 -W 1 10.0.0.53
+PING 10.0.0.53 (10.0.0.53) 56(84) bytes of data.
+
+--- 10.0.0.53 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 1038ms
+
+##### DR-02. Виправлення
+PC1# grep domain-name-servers /etc/dhcp/dhcpd.conf
+option domain-name-servers 192.168.1.1, 8.8.8.8;
+PC1# systemctl restart isc-dhcp-server
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab4.conf -lf /var/lib/dhcp/dhclient-lab4.leases -pf /run/dhclient-lab4.pid eth0 2>&1 | grep -E 'DHCPACK|bound'
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x8134de12)
+bound to 10.0.0.10 -- renewal in 246 seconds.
+PC2# cat /etc/resolv.conf
+nameserver 192.168.1.1
+nameserver 8.8.8.8
+PC2# ping -c 2 google.com
+PING google.com (142.251.98.138) 56(84) bytes of data.
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=1 ttl=254 time=23.0 ms
+64 bytes from nt-in-f138.1e100.net (142.251.98.138): icmp_seq=2 ttl=254 time=26.5 ms
+
+--- google.com ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1027ms
+rtt min/avg/max/mdev = 23.017/24.750/26.484/1.733 ms
