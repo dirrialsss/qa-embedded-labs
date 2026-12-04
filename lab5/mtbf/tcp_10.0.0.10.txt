@@ -1,0 +1,37 @@
+------------------------------------------------------------
+Client connecting to 10.0.0.1, TCP port 5001
+TCP window size: 85.0 KByte (default)
+------------------------------------------------------------
+[  1] local 10.0.0.10 port 40826 connected with 10.0.0.1 port 5001
+[ ID] Interval       Transfer     Bandwidth
+[  1] 0.0000-1.0000 sec  1310 MBytes  10988 Mbits/sec
+[  1] 1.0000-2.0000 sec  1913 MBytes  16048 Mbits/sec
+[  1] 2.0000-3.0000 sec  1480 MBytes  12411 Mbits/sec
+[  1] 3.0000-4.0000 sec  2077 MBytes  17420 Mbits/sec
+[  1] 4.0000-5.0000 sec  2472 MBytes  20735 Mbits/sec
+[  1] 5.0000-6.0000 sec  1600 MBytes  13426 Mbits/sec
+[  1] 6.0000-7.0000 sec  2262 MBytes  18979 Mbits/sec
+[  1] 7.0000-8.0000 sec  1479 MBytes  12409 Mbits/sec
+[  1] 8.0000-9.0000 sec  1560 MBytes  13087 Mbits/sec
+[  1] 9.0000-10.0000 sec  1566 MBytes  13134 Mbits/sec
+[  1] 10.0000-11.0000 sec  1534 MBytes  12865 Mbits/sec
+[  1] 11.0000-12.0000 sec  1748 MBytes  14664 Mbits/sec
+[  1] 12.0000-13.0000 sec  1754 MBytes  14713 Mbits/sec
+[  1] 13.0000-14.0000 sec  2170 MBytes  18204 Mbits/sec
+[  1] 14.0000-15.0000 sec  2484 MBytes  20838 Mbits/sec
+[  1] 15.0000-16.0000 sec  2301 MBytes  19300 Mbits/sec
+[  1] 16.0000-17.0000 sec  2487 MBytes  20859 Mbits/sec
+[  1] 17.0000-18.0000 sec  3400 MBytes  28522 Mbits/sec
+[  1] 18.0000-19.0000 sec  3284 MBytes  27545 Mbits/sec
+[  1] 19.0000-20.0000 sec  3425 MBytes  28728 Mbits/sec
+[  1] 20.0000-21.0000 sec  3356 MBytes  28153 Mbits/sec
+[  1] 21.0000-22.0000 sec  3401 MBytes  28528 Mbits/sec
+[  1] 22.0000-23.0000 sec  3153 MBytes  26450 Mbits/sec
+[  1] 23.0000-24.0000 sec  3105 MBytes  26048 Mbits/sec
+[  1] 24.0000-25.0000 sec  3188 MBytes  26739 Mbits/sec
+[  1] 25.0000-26.0000 sec  3502 MBytes  29379 Mbits/sec
+[  1] 26.0000-27.0000 sec  3793 MBytes  31815 Mbits/sec
+[  1] 27.0000-28.0000 sec  3624 MBytes  30403 Mbits/sec
+[  1] 28.0000-29.0000 sec  3613 MBytes  30305 Mbits/sec
+[  1] 29.0000-30.0000 sec  3666 MBytes  30752 Mbits/sec
+[  1] 0.0000-30.0392 sec  76705 MBytes  21420 Mbits/sec

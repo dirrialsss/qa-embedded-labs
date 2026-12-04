@@ -1,0 +1,185 @@
+##### 1. Підготовка: iperf, мережа сервер-клієнт
+SRV$ iperf -v
+iperf version 2.1.5 (3 December 2021) pthreads
+SRV$ ip -br -4 addr show br-lab
+br-lab           UP             10.0.0.1/24 
+CLI# ip -br -4 addr show eth0; ping -c 2 10.0.0.1 | tail -2
+eth0@if4         UP             10.0.0.10/24 
+2 packets transmitted, 2 received, 0% packet loss, time 999ms
+rtt min/avg/max/mdev = 0.061/0.069/0.077/0.008 ms
+##### 2. TCP: сервер iperf -s і клієнт iperf -c
+CLI# iperf -c 10.0.0.1 -i 1
+------------------------------------------------------------
+Client connecting to 10.0.0.1, TCP port 5001
+TCP window size: 85.0 KByte (default)
+------------------------------------------------------------
+[  1] local 10.0.0.10 port 47720 connected with 10.0.0.1 port 5001
+[ ID] Interval       Transfer     Bandwidth
+[  1] 0.0000-1.0000 sec  1003 MBytes  8.41 Gbits/sec
+[  1] 1.0000-2.0000 sec   798 MBytes  6.70 Gbits/sec
+[  1] 2.0000-3.0000 sec   800 MBytes  6.71 Gbits/sec
+[  1] 3.0000-4.0000 sec  1.34 GBytes  11.5 Gbits/sec
+[  1] 4.0000-5.0000 sec  1.04 GBytes  8.90 Gbits/sec
+[  1] 5.0000-6.0000 sec  1.13 GBytes  9.71 Gbits/sec
+[  1] 6.0000-7.0000 sec   958 MBytes  8.03 Gbits/sec
+[  1] 7.0000-8.0000 sec   917 MBytes  7.69 Gbits/sec
+[  1] 8.0000-9.0000 sec   925 MBytes  7.76 Gbits/sec
+[  1] 9.0000-10.0000 sec  1.27 GBytes  10.9 Gbits/sec
+[  1] 0.0000-10.0121 sec  10.0 GBytes  8.62 Gbits/sec
+SRV$ cat /run/lab5/srv.log
+------------------------------------------------------------
+Server listening on TCP port 5001
+TCP window size:  128 KByte (default)
+------------------------------------------------------------
+[  1] local 10.0.0.1 port 5001 connected with 10.0.0.10 port 47720
+[ ID] Interval       Transfer     Bandwidth
+[  1] 0.0000-10.0007 sec  10.0 GBytes  8.63 Gbits/sec
+##### 3. TCP: триходове рукостискання
+SRV$ tshark -r /home/diana_siukalo/lab5_out/tcp.pcap -Y 'tcp.flags.syn==1 or (tcp.seq==1 and tcp.ack==1 and tcp.len==0)' 2>/dev/null | head -3
+    1   0.000000    10.0.0.10 → 10.0.0.1     TCP 74 47720 → 5001 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM=1 TSval=1254742950 TSecr=0 WS=128
+    2   0.000030     10.0.0.1 → 10.0.0.10    TCP 74 5001 → 47720 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM=1 TSval=931707973 TSecr=1254742950 WS=128
+    3   0.000061    10.0.0.10 → 10.0.0.1     TCP 66 47720 → 5001 [ACK] Seq=1 Ack=1 Win=64256 Len=0 TSval=1254742950 TSecr=931707973
+SRV$ tshark -r /home/diana_siukalo/lab5_out/tcp.pcap 2>/dev/null | head -6
+    1   0.000000    10.0.0.10 → 10.0.0.1     TCP 74 47720 → 5001 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM=1 TSval=1254742950 TSecr=0 WS=128
+    2   0.000030     10.0.0.1 → 10.0.0.10    TCP 74 5001 → 47720 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM=1 TSval=931707973 TSecr=1254742950 WS=128
+    3   0.000061    10.0.0.10 → 10.0.0.1     TCP 66 47720 → 5001 [ACK] Seq=1 Ack=1 Win=64256 Len=0 TSval=1254742950 TSecr=931707973
+    4   0.000675    10.0.0.10 → 10.0.0.1     TCP 126 47720 → 5001 [PSH, ACK] Seq=1 Ack=1 Win=64256 Len=60 TSval=1254742951 TSecr=931707973
+    5   0.000821     10.0.0.1 → 10.0.0.10    TCP 66 5001 → 47720 [ACK] Seq=1 Ack=61 Win=65152 Len=0 TSval=931707974 TSecr=1254742951
+    6   0.000875    10.0.0.10 → 10.0.0.1     TCP 7306 47720 → 5001 [PSH, ACK] Seq=61 Ack=1 Win=64256 Len=7240 TSval=1254742951 TSecr=931707974
+##### 4. UDP: сервер iperf -s -u і клієнт iperf -c -u
+CLI# iperf -c 10.0.0.1 -u -i 1
+------------------------------------------------------------
+Client connecting to 10.0.0.1, UDP port 5001
+Sending 1470 byte datagrams, IPG target: 11215.21 us (kalman adjust)
+UDP buffer size:  208 KByte (default)
+------------------------------------------------------------
+[  1] local 10.0.0.10 port 40135 connected with 10.0.0.1 port 5001
+[ ID] Interval       Transfer     Bandwidth
+[  1] 0.0000-1.0000 sec   131 KBytes  1.07 Mbits/sec
+[  1] 1.0000-2.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 2.0000-3.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 3.0000-4.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 4.0000-5.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 5.0000-6.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 6.0000-7.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 7.0000-8.0000 sec   129 KBytes  1.06 Mbits/sec
+[  1] 8.0000-9.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 9.0000-10.0000 sec   128 KBytes  1.05 Mbits/sec
+[  1] 0.0000-10.0156 sec  1.25 MBytes  1.05 Mbits/sec
+[  1] Sent 896 datagrams
+[  1] Server Report:
+[ ID] Interval       Transfer     Bandwidth        Jitter   Lost/Total Datagrams
+[  1] 0.0000-10.0143 sec  1.25 MBytes  1.05 Mbits/sec   0.005 ms 0/895 (0%)
+SRV$ cat /run/lab5/srv.log
+------------------------------------------------------------
+Server listening on UDP port 5001
+UDP buffer size:  208 KByte (default)
+------------------------------------------------------------
+[  1] local 10.0.0.1 port 5001 connected with 10.0.0.10 port 40135
+[ ID] Interval       Transfer     Bandwidth        Jitter   Lost/Total Datagrams
+[  1] 0.0000-10.0143 sec  1.25 MBytes  1.05 Mbits/sec   0.005 ms 0/895 (0%)
+##### 5. MTBF-тест: bash-скрипт з iperf
+SRV$ cat /home/diana_siukalo/lab5_out/mtbf/bashTCP
+#!/bin/bash
+print_usage() {
+    echo "Usage: $0 ip_addr device"
+}
+if [ $# -ne 2 ]; then
+    echo "Error: Too few arguments" >&2
+    print_usage
+    exit 1
+fi
+iperf -c $1 -i 1 -t 30 -f m | tee tcp_$2.txt
+CLI# cd mtbf && ./bashTCP 10.0.0.1 10.0.0.10 | tail -8
+[  1] 23.0000-24.0000 sec  3105 MBytes  26048 Mbits/sec
+[  1] 24.0000-25.0000 sec  3188 MBytes  26739 Mbits/sec
+[  1] 25.0000-26.0000 sec  3502 MBytes  29379 Mbits/sec
+[  1] 26.0000-27.0000 sec  3793 MBytes  31815 Mbits/sec
+[  1] 27.0000-28.0000 sec  3624 MBytes  30403 Mbits/sec
+[  1] 28.0000-29.0000 sec  3613 MBytes  30305 Mbits/sec
+[  1] 29.0000-30.0000 sec  3666 MBytes  30752 Mbits/sec
+[  1] 0.0000-30.0392 sec  76705 MBytes  21420 Mbits/sec
+##### 6. MTBF-тест: графік gnuplot
+SRV$ cat /home/diana_siukalo/lab5_out/mtbf/plotTCP.gpi
+#!/usr/bin/gnuplot -persist
+
+set xlabel "Time, sec"
+set ylabel "Mbit/sec"
+set grid
+
+files = system("ls -1 *.txt")
+phone(f) = substr(f, 5, strlen(f) - 4)
+
+plot                                   \
+    for [file in files] file           \
+    using (int(column(3))):7           \
+    every ::6::35                      \
+    title phone(file)                  \
+    with lines lw 2
+
+pause mouse close
+SRV$ ls -l /home/diana_siukalo/lab5_out/mtbf/
+total 60
+-rwxr-xr-x 1 diana_siukalo diana_siukalo   203 Dec  1 14:32 bashTCP
+-rwxr-xr-x 1 diana_siukalo diana_siukalo   398 Dec  1 14:32 plotTCP.gpi
+-rw-r--r-- 1 root          root           2033 Dec  1 14:32 tcp_10.0.0.10.txt
+-rw-r--r-- 1 diana_siukalo diana_siukalo 47368 Dec  1 14:14 tcp_plot.png
+##### 7. UDP великими пакетами (навантаження на пам'ять)
+SRV$ free -m; top -bn1 | head -5 | tail -3
+               total        used        free      shared  buff/cache   available
+Mem:            3914         801        2092          36        1020        2859
+Swap:           3897           0        3897
+%Cpu(s):  2.2 us,  2.2 sy,  0.0 ni, 94.6 id,  0.0 wa,  0.0 hi,  1.1 si,  0.0 st
+MiB Mem :   3915.0 total,   2092.3 free,    801.4 used,   1021.3 buff/cache
+MiB Swap:   3898.0 total,   3898.0 free,      0.0 used.   2859.7 avail Mem 
+SRV$ free -m; top -bn1 -o %CPU | sed -n '1,5p;7,12p'
+               total        used        free      shared  buff/cache   available
+Mem:            3914         790        2093          36        1031        2870
+Swap:           3897           0        3897
+top - 14:33:19 up 5 min,  2 users,  load average: 0.64, 0.52, 0.26
+Tasks: 283 total,   1 running, 282 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  2.4 us,  7.2 sy,  0.0 ni, 74.7 id,  0.0 wa,  0.0 hi, 15.7 si,  0.0 st
+MiB Mem :   3915.0 total,   2093.4 free,    790.5 used,   1031.1 buff/cache
+MiB Swap:   3898.0 total,   3898.0 free,      0.0 used.   2870.6 avail Mem 
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   2678 root      20   0  155880   5608   3264 S 100.0   0.1   0:15.15 iperf
+   2667 root      20   0  229476   5508   3208 S  18.8   0.1   0:02.45 iperf
+   1509 diana_s+  20   0 5371576 350496 141332 S  12.5   8.7   0:31.62 gnome-s+
+   2722 root      20   0   16764   4396   3540 R   6.2   0.1   0:00.01 top
+      1 root      20   0  166688  11928   8388 S   0.0   0.3   0:05.06 systemd
+CLI# ping -c 2 -W 1 10.0.0.1 | tail -2
+2 packets transmitted, 2 received, 0% packet loss, time 1044ms
+rtt min/avg/max/mdev = 0.021/0.022/0.024/0.001 ms
+CLI# tail -6 udp_big.txt
+[  1] 29.0000-30.0000 sec   410 MBytes  3.44 Gbits/sec
+[  1] 0.0000-30.0006 sec  14.1 GBytes  4.04 Gbits/sec
+[  1] Sent 233331 datagrams
+[  1] Server Report:
+[ ID] Interval       Transfer     Bandwidth        Jitter   Lost/Total Datagrams
+[  1] 0.0000-29.9995 sec   283 MBytes  79.0 Mbits/sec   0.060 ms 31803/233330 (14%)
+##### 8. UDP маленькими пакетами (навантаження на CPU)
+SRV$ free -m; top -bn1 -o %CPU | sed -n '1,5p;7,12p'
+               total        used        free      shared  buff/cache   available
+Mem:            3914         785        2098          36        1030        2875
+Swap:           3897           0        3897
+top - 14:33:55 up 6 min,  2 users,  load average: 0.86, 0.59, 0.30
+Tasks: 259 total,   1 running, 258 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  5.8 us, 11.6 sy,  0.0 ni, 76.7 id,  0.0 wa,  0.0 hi,  5.8 si,  0.0 st
+MiB Mem :   3915.0 total,   2098.0 free,    786.0 used,   1031.0 buff/cache
+MiB Swap:   3898.0 total,   3898.0 free,      0.0 used.   2875.1 avail Mem 
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   2745 root      20   0  155744   5548   3272 S 100.0   0.1   0:15.15 iperf
+   2741 root      20   0  229476   5492   3192 S  37.5   0.1   0:05.58 iperf
+   1509 diana_s+  20   0 5371576 350500 141332 S  18.8   8.7   0:32.83 gnome-s+
+   2757 root      20   0   16792   4380   3548 R   6.2   0.1   0:00.01 top
+      1 root      20   0  166688  11928   8388 S   0.0   0.3   0:05.06 systemd
+CLI# ping -c 2 -W 1 10.0.0.1 | tail -2
+2 packets transmitted, 2 received, 0% packet loss, time 1045ms
+rtt min/avg/max/mdev = 0.029/0.033/0.037/0.004 ms
+CLI# tail -6 udp_small.txt
+[  1] 29.0000-30.0000 sec   221 MBytes  1.85 Gbits/sec
+[  1] 0.0000-30.0000 sec  6.88 GBytes  1.97 Gbits/sec
+[  1] Sent 7384903 datagrams
+[  1] Server Report:
+[ ID] Interval       Transfer     Bandwidth        Jitter   Lost/Total Datagrams
+[  1] 0.0000-29.9909 sec  6.69 GBytes  1.92 Gbits/sec   0.000 ms 201813/7384902 (2.7%)

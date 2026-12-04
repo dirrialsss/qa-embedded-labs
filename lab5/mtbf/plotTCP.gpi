@@ -1,0 +1,17 @@
+#!/usr/bin/gnuplot -persist
+
+set xlabel "Time, sec"
+set ylabel "Mbit/sec"
+set grid
+
+files = system("ls -1 *.txt")
+phone(f) = substr(f, 5, strlen(f) - 4)
+
+plot                                   \
+    for [file in files] file           \
+    using (int(column(3))):7           \
+    every ::6::35                      \
+    title phone(file)                  \
+    with lines lw 2
+
+pause mouse close
