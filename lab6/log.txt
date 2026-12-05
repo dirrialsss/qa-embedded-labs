@@ -1,0 +1,290 @@
+##### 1. PC1 і PC2 з'єднані через Ethernet
+PC1# ip -br addr show br-lab; bridge link
+br-lab           UP             10.0.0.1/24 fe80::8cc1:fbff:fe7f:8119/64 
+6: p-pc2@enp0s3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br-lab state forwarding priority 32 cost 2 
+PC2# ip -br link show eth0
+eth0@if6         UP             52:6b:21:ee:16:f0 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+##### 2. DHCP-сервер на PC1
+PC1# cat /etc/dhcp/dhcpd.conf
+authoritative;
+default-lease-time 600;
+max-lease-time 7200;
+option subnet-mask 255.255.255.0;
+option broadcast-address 10.0.0.255;
+option routers 10.0.0.1;
+option domain-name-servers 8.8.8.8;
+
+subnet 10.0.0.0 netmask 255.255.255.0 {
+  range 10.0.0.10 10.0.0.20;
+}
+PC1# systemctl restart isc-dhcp-server; systemctl --no-pager status isc-dhcp-server | head -4
+● isc-dhcp-server.service - ISC DHCP IPv4 server
+     Loaded: loaded (/lib/systemd/system/isc-dhcp-server.service; disabled; vendor preset: enabled)
+     Active: active (running) since Sat 2026-12-05 09:59:59 EET; 30ms ago
+       Docs: man:dhcpd(8)
+##### 3. NAT на PC1
+PC1# sysctl -w net.ipv4.ip_forward=1
+net.ipv4.ip_forward = 1
+PC1# iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o enp0s3 -j MASQUERADE; iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 MASQUERADE  all  --  *      enp0s3  10.0.0.0/24          0.0.0.0/0           
+##### 4. Wireshark на PC1, PC2 отримує IP-адресу по DHCP
+PC2# dhclient -1 -v -cf /etc/dhcp/dhclient-lab6.conf -lf /var/lib/dhcp/dhclient-lab6.leases -pf /run/dhclient-lab6.pid eth0
+Internet Systems Consortium DHCP Client 4.4.1
+Copyright 2004-2018 Internet Systems Consortium.
+All rights reserved.
+For info, please visit https://www.isc.org/software/dhcp/
+
+Listening on LPF/eth0/52:6b:21:ee:16:f0
+Sending on   LPF/eth0/52:6b:21:ee:16:f0
+Sending on   Socket/fallback
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3 (xid=0x9df40631)
+DHCPOFFER of 10.0.0.10 from 10.0.0.1
+DHCPREQUEST for 10.0.0.10 on eth0 to 255.255.255.255 port 67 (xid=0x3106f49d)
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x9df40631)
+bound to 10.0.0.10 -- renewal in 288 seconds.
+PC2# ip -br -4 addr show eth0
+eth0@if6         UP             10.0.0.10/24 
+##### 5. DHCP: Discover, Offer, Request, ACK
+PC1# tshark -r /home/diana_siukalo/lab6_out/dhcp.pcap -Y 'dhcp.option.dhcp==1' -O dhcp 2>/dev/null | grep -E 'Ethernet II|Internet Protocol|User Datagram|Message type|Client MAC address|Your \(client\) IP|Client IP address|Option: \(54\)|Option: \(50\)|Option: \(3\)|Option: \(1\)' | head -8
+Ethernet II, Src: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0), Dst: Broadcast (ff:ff:ff:ff:ff:ff)
+Internet Protocol Version 4, Src: 0.0.0.0, Dst: 255.255.255.255
+User Datagram Protocol, Src Port: 68, Dst Port: 67
+    Message type: Boot Request (1)
+    Client IP address: 0.0.0.0
+    Your (client) IP address: 0.0.0.0
+    Client MAC address: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+PC1# tshark -r /home/diana_siukalo/lab6_out/dhcp.pcap -Y 'dhcp.option.dhcp==2' -O dhcp 2>/dev/null | grep -E 'Ethernet II|Internet Protocol|User Datagram|Message type|Client MAC address|Your \(client\) IP|Client IP address|Option: \(54\)|Option: \(50\)|Option: \(3\)|Option: \(1\)' | head -9
+Ethernet II, Src: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19), Dst: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+Internet Protocol Version 4, Src: 10.0.0.1, Dst: 10.0.0.10
+User Datagram Protocol, Src Port: 67, Dst Port: 68
+    Message type: Boot Reply (2)
+    Client IP address: 0.0.0.0
+    Your (client) IP address: 10.0.0.10
+    Client MAC address: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+    Option: (54) DHCP Server Identifier (10.0.0.1)
+    Option: (1) Subnet Mask (255.255.255.0)
+##### 5. DHCP: Discover, Offer, Request, ACK
+PC1# tshark -r /home/diana_siukalo/lab6_out/dhcp.pcap -Y 'dhcp.option.dhcp==3' -O dhcp 2>/dev/null | grep -E 'Ethernet II|Internet Protocol|User Datagram|Message type|Client MAC address|Your \(client\) IP|Client IP address|Option: \(54\)|Option: \(50\)|Option: \(3\)|Option: \(1\)' | head -8
+Ethernet II, Src: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0), Dst: Broadcast (ff:ff:ff:ff:ff:ff)
+Internet Protocol Version 4, Src: 0.0.0.0, Dst: 255.255.255.255
+User Datagram Protocol, Src Port: 68, Dst Port: 67
+    Message type: Boot Request (1)
+    Client IP address: 0.0.0.0
+    Your (client) IP address: 0.0.0.0
+    Client MAC address: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+    Option: (54) DHCP Server Identifier (10.0.0.1)
+PC1# tshark -r /home/diana_siukalo/lab6_out/dhcp.pcap -Y 'dhcp.option.dhcp==5' -O dhcp 2>/dev/null | grep -E 'Ethernet II|Internet Protocol|User Datagram|Message type|Client MAC address|Your \(client\) IP|Client IP address|Option: \(54\)|Option: \(50\)|Option: \(3\)|Option: \(1\)' | head -9
+Ethernet II, Src: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19), Dst: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+Internet Protocol Version 4, Src: 10.0.0.1, Dst: 10.0.0.10
+User Datagram Protocol, Src Port: 67, Dst Port: 68
+    Message type: Boot Reply (2)
+    Client IP address: 0.0.0.0
+    Your (client) IP address: 10.0.0.10
+    Client MAC address: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+    Option: (54) DHCP Server Identifier (10.0.0.1)
+    Option: (1) Subnet Mask (255.255.255.0)
+##### 6. Шлюз, IP-адреса PC2 і ping
+PC2# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.0.1        0.0.0.0         UG    0      0        0 eth0
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0
+PC1# tshark -r /home/diana_siukalo/lab6_out/dhcp.pcap -Y arp 2>/dev/null
+    7  16.819466 8e:c1:fb:7f:81:19 → Broadcast    ARP 42 Who has 10.0.0.10? Tell 10.0.0.1
+    8  18.015424 8e:c1:fb:7f:81:19 → Broadcast    ARP 42 Who has 10.0.0.10? Tell 10.0.0.1
+   12  19.229353 8e:c1:fb:7f:81:19 → Broadcast    ARP 42 Who has 10.0.0.10? Tell 10.0.0.1
+   13  19.229476 52:6b:21:ee:16:f0 → 8e:c1:fb:7f:81:19 ARP 42 10.0.0.10 is at 52:6b:21:ee:16:f0
+   28  24.310800 52:6b:21:ee:16:f0 → 8e:c1:fb:7f:81:19 ARP 42 Who has 10.0.0.1? Tell 10.0.0.10
+   29  24.310836 8e:c1:fb:7f:81:19 → 52:6b:21:ee:16:f0 ARP 42 10.0.0.1 is at 8e:c1:fb:7f:81:19
+PC1# ping -c 3 10.0.0.10
+PING 10.0.0.10 (10.0.0.10) 56(84) bytes of data.
+64 bytes from 10.0.0.10: icmp_seq=1 ttl=64 time=0.077 ms
+64 bytes from 10.0.0.10: icmp_seq=2 ttl=64 time=0.112 ms
+64 bytes from 10.0.0.10: icmp_seq=3 ttl=64 time=0.049 ms
+
+--- 10.0.0.10 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2533ms
+rtt min/avg/max/mdev = 0.049/0.079/0.112/0.025 ms
+PC2# ping -c 2 8.8.8.8 | tail -2
+2 packets transmitted, 2 received, 0% packet loss, time 1838ms
+rtt min/avg/max/mdev = 17.607/17.810/18.013/0.203 ms
+##### 7. Веб-сервер nginx на PC1
+PC1# systemctl restart nginx; systemctl is-active nginx; ss -ltn 'sport = :80'
+active
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      511          0.0.0.0:80        0.0.0.0:*          
+LISTEN 0      511             [::]:80           [::]:*          
+##### 8. HTTP-запит і відповідь (curl -v з PC2)
+PC2# curl -s -v -o /dev/null http://10.0.0.1/
+*   Trying 10.0.0.1:80...
+* Connected to 10.0.0.1 (10.0.0.1) port 80 (#0)
+> GET / HTTP/1.1
+> Host: 10.0.0.1
+> User-Agent: curl/7.81.0
+> Accept: */*
+> 
+* Mark bundle as not supporting multiuse
+< HTTP/1.1 200 OK
+< Server: nginx/1.18.0 (Ubuntu)
+< Date: Sat, 05 Dec 2026 08:02:13 GMT
+< Content-Type: text/html
+< Content-Length: 332
+< Last-Modified: Sat, 05 Dec 2026 07:59:54 GMT
+< Connection: keep-alive
+< ETag: "6b13c47a-14c"
+< Accept-Ranges: bytes
+< 
+{ [332 bytes data]
+* Connection #0 to host 10.0.0.1 left intact
+##### 9. FTP-сервер vsftpd на PC1
+PC1# grep -v '^#' /etc/vsftpd.conf
+listen=YES
+listen_ipv6=NO
+anonymous_enable=YES
+local_enable=NO
+write_enable=NO
+anon_root=/srv/ftp
+no_anon_password=YES
+pasv_enable=YES
+pasv_min_port=40000
+pasv_max_port=40010
+secure_chroot_dir=/var/run/vsftpd/empty
+pam_service_name=vsftpd
+PC1# systemctl restart vsftpd; systemctl is-active vsftpd; ss -ltn 'sport = :21'; ls -l /srv/ftp
+active
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      32           0.0.0.0:21        0.0.0.0:*          
+total 4
+-rw-r--r-- 1 root root 40 Dec  5 09:59 lab6.txt
+##### 10. FTP-сесія: завантаження файлу з PC1 на PC2
+PC2# curl -v ftp://10.0.0.1/lab6.txt 2>&1 | grep -v '^\*'
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0* Connected to 10.0.0.1 (10.0.0.1) port 21 (#0)
+< 220 (vsFTPd 3.0.5)
+> USER anonymous
+< 230 Login successful.
+> PWD
+< 257 "/" is the current directory
+> EPSV
+< 229 Entering Extended Passive Mode (|||40006|)
+> TYPE I
+< 200 Switching to Binary mode.
+> SIZE lab6.txt
+< 213 40
+> RETR lab6.txt
+< 150 Opening BINARY mode data connection for lab6.txt (40 bytes).
+{ [40 bytes data]
+< 226 Transfer complete.
+100    40  100    40    0     0   2411      0 --:--:-- --:--:-- --:--:--  2500
+Lab 6: FTP session test file
+PC1 -> PC2
+##### 11. HTTP-сеанс у Wireshark
+##### 12. HTTP-сеанс curl: TCP-з'єднання від SYN до FIN
+PC1# tshark -r /home/diana_siukalo/lab6_out/http_curl.pcap 2>/dev/null | cut -c1-150
+    1   0.000000    10.0.0.10 → 10.0.0.1     TCP 74 43732 → 80 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM=1 TSval=1217512446 TSecr=0 WS=128
+    2   0.000053     10.0.0.1 → 10.0.0.10    TCP 74 80 → 43732 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM=1 TSval=2180857958 TSecr=
+    3   0.000070    10.0.0.10 → 10.0.0.1     TCP 66 43732 → 80 [ACK] Seq=1 Ack=1 Win=64256 Len=0 TSval=1217512446 TSecr=2180857958
+    4   0.000296    10.0.0.10 → 10.0.0.1     HTTP 138 GET / HTTP/1.1 
+    5   0.000334     10.0.0.1 → 10.0.0.10    TCP 66 80 → 43732 [ACK] Seq=1 Ack=73 Win=65152 Len=0 TSval=2180857958 TSecr=1217512446
+    6   0.000780     10.0.0.1 → 10.0.0.10    HTTP 645 HTTP/1.1 200 OK  (text/html)
+    7   0.000872    10.0.0.10 → 10.0.0.1     TCP 66 43732 → 80 [ACK] Seq=73 Ack=580 Win=63744 Len=0 TSval=1217512446 TSecr=2180857958
+    8   0.001464    10.0.0.10 → 10.0.0.1     TCP 66 43732 → 80 [FIN, ACK] Seq=73 Ack=580 Win=63744 Len=0 TSval=1217512447 TSecr=2180857958
+    9   0.001839     10.0.0.1 → 10.0.0.10    TCP 66 80 → 43732 [FIN, ACK] Seq=580 Ack=74 Win=65152 Len=0 TSval=2180857959 TSecr=1217512447
+   10   0.001865    10.0.0.10 → 10.0.0.1     TCP 66 43732 → 80 [ACK] Seq=74 Ack=581 Win=63744 Len=0 TSval=1217512447 TSecr=2180857959
+##### 13. HTTP: інкапсуляція запиту і відповіді
+PC1# tshark -r /home/diana_siukalo/lab6_out/http_curl.pcap -Y http.request -O http 2>/dev/null | grep -v '^ *\[' | cut -c1-150
+Frame 4: 138 bytes on wire (1104 bits), 138 bytes captured (1104 bits)
+Ethernet II, Src: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0), Dst: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19)
+Internet Protocol Version 4, Src: 10.0.0.10, Dst: 10.0.0.1
+Transmission Control Protocol, Src Port: 43732, Dst Port: 80, Seq: 1, Ack: 1, Len: 72
+Hypertext Transfer Protocol
+    GET / HTTP/1.1\r\n
+        Request Method: GET
+        Request URI: /
+        Request Version: HTTP/1.1
+    Host: 10.0.0.1\r\n
+    User-Agent: curl/7.81.0\r\n
+    Accept: */*\r\n
+    \r\n
+
+PC1# tshark -r /home/diana_siukalo/lab6_out/http_curl.pcap -Y http.response -O http 2>/dev/null | grep -v '^ *\[' | head -16 | cut -c1-150
+Frame 6: 645 bytes on wire (5160 bits), 645 bytes captured (5160 bits)
+Ethernet II, Src: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19), Dst: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+Internet Protocol Version 4, Src: 10.0.0.1, Dst: 10.0.0.10
+Transmission Control Protocol, Src Port: 80, Dst Port: 43732, Seq: 1, Ack: 73, Len: 579
+Hypertext Transfer Protocol
+    HTTP/1.1 200 OK\r\n
+        Response Version: HTTP/1.1
+        Status Code: 200
+        Response Phrase: OK
+    Server: nginx/1.18.0 (Ubuntu)\r\n
+    Date: Sat, 05 Dec 2026 08:02:13 GMT\r\n
+    Content-Type: text/html\r\n
+    Content-Length: 332\r\n
+    Last-Modified: Sat, 05 Dec 2026 07:59:54 GMT\r\n
+    Connection: keep-alive\r\n
+    ETag: "6b13c47a-14c"\r\n
+##### 14. FTP-сеанс у Wireshark
+##### 15. FTP: керуюче з'єднання і з'єднання даних
+PC1# tshark -r /home/diana_siukalo/lab6_out/ftp.pcap 2>/dev/null | cut -c1-140
+    1   0.000000    10.0.0.10 → 10.0.0.1     TCP 74 55784 → 21 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM=1 TSval=1217522816 TSecr=0
+    2   0.000073     10.0.0.1 → 10.0.0.10    TCP 74 21 → 55784 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM=1 TSval=2180868
+    3   0.000090    10.0.0.10 → 10.0.0.1     TCP 66 55784 → 21 [ACK] Seq=1 Ack=1 Win=64256 Len=0 TSval=1217522816 TSecr=2180868328
+    4   0.002925     10.0.0.1 → 10.0.0.10    FTP 86 Response: 220 (vsFTPd 3.0.5)
+    5   0.003022    10.0.0.10 → 10.0.0.1     TCP 66 55784 → 21 [ACK] Seq=1 Ack=21 Win=64256 Len=0 TSval=1217522819 TSecr=2180868331
+    6   0.003270    10.0.0.10 → 10.0.0.1     FTP 82 Request: USER anonymous
+    7   0.003340     10.0.0.1 → 10.0.0.10    TCP 66 21 → 55784 [ACK] Seq=21 Ack=17 Win=65280 Len=0 TSval=2180868331 TSecr=1217522819
+    8   0.008144     10.0.0.1 → 10.0.0.10    FTP 89 Response: 230 Login successful.
+    9   0.008691    10.0.0.10 → 10.0.0.1     FTP 71 Request: PWD
+   10   0.008964     10.0.0.1 → 10.0.0.10    FTP 100 Response: 257 "/" is the current directory
+   11   0.009287    10.0.0.10 → 10.0.0.1     FTP 72 Request: EPSV
+   12   0.010767     10.0.0.1 → 10.0.0.10    FTP 114 Response: 229 Entering Extended Passive Mode (|||40006|)
+   13   0.011180    10.0.0.10 → 10.0.0.1     TCP 74 34138 → 40006 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM=1 TSval=1217522827 TSec
+   14   0.011250     10.0.0.1 → 10.0.0.10    TCP 74 40006 → 34138 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM=1 TSval=2180
+   15   0.011265    10.0.0.10 → 10.0.0.1     TCP 66 34138 → 40006 [ACK] Seq=1 Ack=1 Win=64256 Len=0 TSval=1217522827 TSecr=2180868339
+   16   0.011304    10.0.0.10 → 10.0.0.1     FTP 74 Request: TYPE I
+   17   0.011762     10.0.0.1 → 10.0.0.10    FTP 97 Response: 200 Switching to Binary mode.
+   18   0.012043    10.0.0.10 → 10.0.0.1     FTP 81 Request: SIZE lab6.txt
+   19   0.012295     10.0.0.1 → 10.0.0.10    FTP 74 Response: 213 40
+   20   0.012913    10.0.0.10 → 10.0.0.1     FTP 81 Request: RETR lab6.txt
+   21   0.015261     10.0.0.1 → 10.0.0.10    FTP 132 Response: 150 Opening BINARY mode data connection for lab6.txt (40 bytes).
+   22   0.015307     10.0.0.1 → 10.0.0.10    FTP-DATA 106 FTP Data: 40 bytes (EPASV) (TYPE I)
+   23   0.015319    10.0.0.10 → 10.0.0.1     TCP 66 34138 → 40006 [ACK] Seq=1 Ack=41 Win=64256 Len=0 TSval=1217522831 TSecr=2180868343
+   24   0.015334     10.0.0.1 → 10.0.0.10    TCP 66 40006 → 34138 [FIN, ACK] Seq=41 Ack=1 Win=65280 Len=0 TSval=2180868343 TSecr=1217522
+   25   0.015832    10.0.0.10 → 10.0.0.1     TCP 66 34138 → 40006 [FIN, ACK] Seq=1 Ack=42 Win=64256 Len=0 TSval=1217522832 TSecr=2180868
+   26   0.015912     10.0.0.1 → 10.0.0.10    TCP 66 40006 → 34138 [ACK] Seq=42 Ack=2 Win=65280 Len=0 TSval=2180868344 TSecr=1217522832
+   27   0.016074     10.0.0.1 → 10.0.0.10    FTP 90 Response: 226 Transfer complete.
+   28   0.016273    10.0.0.10 → 10.0.0.1     TCP 66 55784 → 21 [ACK] Seq=66 Ack=255 Win=64256 Len=0 TSval=1217522832 TSecr=2180868343
+   29   0.016457    10.0.0.10 → 10.0.0.1     FTP 72 Request: QUIT
+   30   0.016982     10.0.0.1 → 10.0.0.10    FTP 80 Response: 221 Goodbye.
+   31   0.016998     10.0.0.1 → 10.0.0.10    TCP 66 21 → 55784 [FIN, ACK] Seq=269 Ack=72 Win=65280 Len=0 TSval=2180868345 TSecr=12175228
+   32   0.017131    10.0.0.10 → 10.0.0.1     TCP 66 55784 → 21 [FIN, ACK] Seq=72 Ack=270 Win=64256 Len=0 TSval=1217522833 TSecr=21808683
+   33   0.017140     10.0.0.1 → 10.0.0.10    TCP 66 21 → 55784 [ACK] Seq=270 Ack=73 Win=65280 Len=0 TSval=2180868345 TSecr=1217522833
+##### 16. FTP: інкапсуляція команди і даних
+PC1# tshark -r /home/diana_siukalo/lab6_out/ftp.pcap -q -z conv,tcp 2>/dev/null | sed -n '5,8p'
+                                                           | Frames  Bytes | | Frames  Bytes | | Frames  Bytes |      Start     |              |
+10.0.0.10:55784            <-> 10.0.0.1:21                     13 1,134 bytes      12 871 bytes      25 2,005 bytes     0.000000000         0.0171
+10.0.0.10:34138            <-> 10.0.0.1:40006                   4 312 bytes       4 272 bytes       8 584 bytes     0.011180000         0.0047
+================================================================================
+PC1# tshark -r /home/diana_siukalo/lab6_out/ftp.pcap -Y 'ftp.request.command==RETR' -O ftp 2>/dev/null | grep -v '^ *\['
+Frame 20: 81 bytes on wire (648 bits), 81 bytes captured (648 bits)
+Ethernet II, Src: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0), Dst: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19)
+Internet Protocol Version 4, Src: 10.0.0.10, Dst: 10.0.0.1
+Transmission Control Protocol, Src Port: 55784, Dst Port: 21, Seq: 51, Ack: 165, Len: 15
+File Transfer Protocol (FTP)
+    RETR lab6.txt\r\n
+        Request command: RETR
+        Request arg: lab6.txt
+
+PC1# tshark -r /home/diana_siukalo/lab6_out/ftp.pcap -Y ftp-data -O ftp-data 2>/dev/null | grep -v '^ *\['
+Frame 22: 106 bytes on wire (848 bits), 106 bytes captured (848 bits)
+Ethernet II, Src: 8e:c1:fb:7f:81:19 (8e:c1:fb:7f:81:19), Dst: 52:6b:21:ee:16:f0 (52:6b:21:ee:16:f0)
+Internet Protocol Version 4, Src: 10.0.0.1, Dst: 10.0.0.10
+Transmission Control Protocol, Src Port: 40006, Dst Port: 34138, Seq: 1, Ack: 1, Len: 40
+FTP Data (40 bytes data)
+Command frame: 16
+Line-based text data (2 lines)
+
